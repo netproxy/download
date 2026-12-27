@@ -44,6 +44,8 @@ lib/payload.sh
 lib/notify.sh
 lib/schedule.sh
 lib/wizard.sh
+lib/callback.sh
+lib/callback-server.py
 templates/standard.tpl
 templates/compact.tpl
 templates/rich.tpl

@@ -75,6 +75,13 @@ fi
 . "$PN_LIB_DIR/common.sh"
 # shellcheck source=/dev/null
 . "$PN_LIB_DIR/config.sh"
+# callback.sh 为可选库：新装由 install.sh 一并分发（含 lib/callback-server.py）；
+# 存量旧安装可能没有该文件，缺失时跳过（回调功能不可用，其余功能不受影响），
+# 不得因缺文件让整个工具起不来。
+if [ -f "$PN_LIB_DIR/callback.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$PN_LIB_DIR/callback.sh"
+fi
 # shellcheck source=/dev/null
 . "$PN_LIB_DIR/metrics.sh"
 # shellcheck source=/dev/null
