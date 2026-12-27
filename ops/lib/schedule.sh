@@ -30,10 +30,12 @@ pn_cron_block() {
   local bin envline
   bin=$(pn_ops_bin)
   envline="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-  if [ -n "${PUSHNOVA_OPS_CONF:-}" ]; then
-    envline="$envline
+  # 与 systemd 一致：无条件钉住安装/向导实际使用的配置文件路径。
+  # 配置路径按运行身份分裂（root→/etc/...，普通用户→~/.config/...），
+  # cron 不钉时定时进程可能读到另一份（或读不到）配置，目标模式回落
+  # account 静默全账号广播。pn_conf_path 已含 PUSHNOVA_OPS_CONF 覆盖。
+  envline="$envline
 PUSHNOVA_OPS_CONF=$(pn_conf_path)"
-  fi
   if [ -n "${PUSHNOVA_OPS_STATE:-}" ]; then
     envline="$envline
 PUSHNOVA_OPS_STATE=$(pn_state_dir)"

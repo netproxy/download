@@ -332,8 +332,12 @@ pn_target_json_fields() {
     group)
       [ -z "$t" ] && { pn_error "Target mode is 'group' but group name is not configured"; return 1; }
       printf ',\n  "group": %s' "$(pn_json_str "$t")" ;;
-    account|*)
+    account)
       printf '' ;;
+    *)
+      # 未知目标模式不得静默回落全账号广播：配置写错/读错配置时显式报错。
+      pn_error "Unknown target mode '$mode' (expected device|topic|group|account); refusing to broadcast"
+      return 1 ;;
   esac
 }
 

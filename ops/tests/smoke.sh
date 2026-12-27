@@ -203,6 +203,11 @@ out=$(run_ops_fix "$FIX_OK" report --api-key pn_ak_live_t --target-mode account 
 assert_not_contains "account broadcast does not contain token" "$out" '"token"'
 assert_not_contains "account broadcast does not contain group" "$out" '"group"'
 
+# Unknown target mode must fail loudly, never silently fall back to account broadcast
+out=$(run_ops_fix "$FIX_OK" report --api-key pn_ak_live_t --target-mode bogus --metrics "load" --dry-run)
+assert_contains "unknown target mode errors" "$out" "Unknown target mode 'bogus'"
+assert_not_contains "unknown target mode does not broadcast" "$out" "DRY-RUN"
+
 # ---------------------------------------------------------------------------
 section "5. Deduplication, Cooldown & Recovery Notification"
 STATE_FILE="$PUSHNOVA_OPS_STATE/alert.state"
@@ -298,6 +303,18 @@ if [ -f "$FAKE_CRON" ]; then ok "crontab file written"; else bad "crontab file w
 assert_contains "crontab contains report job" "$(cat "$FAKE_CRON" 2>/dev/null)" "report --quiet"
 assert_contains "crontab contains check job" "$(cat "$FAKE_CRON" 2>/dev/null)" "check --quiet"
 assert_contains "crontab contains PATH" "$(cat "$FAKE_CRON" 2>/dev/null)" "PATH=/usr/local/sbin"
+assert_contains "crontab pins config path" "$(cat "$FAKE_CRON" 2>/dev/null)" "PUSHNOVA_OPS_CONF=$WORK/ops.conf"
+
+# Even without PUSHNOVA_OPS_CONF in the installer environment, cron must pin the
+# config path the wizard uses (same as systemd), or the scheduled process may
+# read a different config and silently broadcast to the whole account.
+env -u PUSHNOVA_OPS_CONF PATH="$TBIN:$PATH" PN_OPS_SCHEDULER=cron bash "$PN" cron install >/dev/null 2>&1
+if [ "$(id -u 2>/dev/null || echo 1)" = "0" ]; then
+  EXPECTED_CONF="/etc/pushnova-ops/ops.conf"
+else
+  EXPECTED_CONF="$XDG_CONFIG_HOME/pushnova-ops/ops.conf"
+fi
+assert_contains "crontab pins config path without env preset" "$(cat "$FAKE_CRON" 2>/dev/null)" "PUSHNOVA_OPS_CONF=$EXPECTED_CONF"
 
 PATH="$TBIN:$PATH" PN_OPS_SCHEDULER=cron bash "$PN" cron install >/dev/null 2>&1
 n=$(grep -c '>>> pushnova-ops' "$FAKE_CRON" 2>/dev/null)

@@ -584,6 +584,8 @@ pn_wizard_run() {
     [ -n "${PN_OPS_API_KEY:-}" ] || { pn_error "$(pn_t "Non-interactive mode requires --api-key (or PN_OPS_API_KEY environment variable)" "非交互模式必须指定 --api-key (或 PN_OPS_API_KEY 环境变量)")"; return 1; }
     case "${PN_OPS_TARGET_MODE:-account}" in
       device|topic|group) [ -n "${PN_OPS_TARGET:-}" ] || { pn_error "$(pn_t "Target mode $PN_OPS_TARGET_MODE requires --target" "目标模式 $PN_OPS_TARGET_MODE 需要通过 --target 指定目标")"; return 1; } ;;
+      account) ;;
+      *) pn_error "$(pn_t "Unknown target mode $PN_OPS_TARGET_MODE (expected device|topic|group|account)" "未知目标模式 $PN_OPS_TARGET_MODE（应为 device|topic|group|account）")"; return 1 ;;
     esac
     [ -n "${PN_OPS_METRICS:-}" ] || PN_OPS_METRICS="load cpu mem disk net conn"
     [ -n "${PN_OPS_REPORT_TEMPLATE:-}" ] || PN_OPS_REPORT_TEMPLATE=standard
