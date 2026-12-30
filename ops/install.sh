@@ -17,7 +17,9 @@
 #     --prefix <dir>         Installation directory, default /opt/pushnova-ops
 #     --bin-dir <dir>        Executable symlink directory, default /usr/local/bin
 #     --src-url <url>        Base URL for source files (for mirrors or air-gapped setups)
-#     --mirror               Attempt mirror endpoints in order
+#     --mirror               Prefer China-friendly mirrors (jsDelivr/statically first)
+#                            Sources are speed-probed in parallel either way;
+#                            the fastest reachable source is used for the bundle.
 #     --no-run               Install files only, do not launch wizard
 #     --uninstall            Uninstall PushNova Ops
 #     -y, --yes              Non-interactive mode (use with --api-key etc.)
@@ -29,11 +31,24 @@ PN_OPS_INSTALLER_VERSION="1.0.0"
 PREFIX_DEFAULT="/opt/pushnova-ops"
 BIN_DIR_DEFAULT="/usr/local/bin"
 
-# Source base URL candidates (tried in order)
+# Source base URL candidates. At download time they are probed in parallel
+# (tiny file, short timeout) and ranked fastest-first; --mirror only changes
+# the probe preference order so China-friendly CDNs win ties.
+# PUSHNOVA_OPS_SOURCES (space-separated) overrides the pool, mainly for tests.
 BASE_URL_ENV="${PUSHNOVA_OPS_BASE_URL:-}"
+BASE_URL_SELF="https://pushnova.stream/ops/dl"
 BASE_URL_RAW="https://raw.githubusercontent.com/netproxy/download/main/ops"
 BASE_URL_CDN="https://cdn.jsdelivr.net/gh/netproxy/download@main/ops"
+BASE_URL_FASTLY="https://fastly.jsdelivr.net/gh/netproxy/download@main/ops"
+BASE_URL_STATICALLY="https://cdn.statically.io/gh/netproxy/download/main/ops"
 BASE_URL_GHPROXY="https://ghproxy.net/https://raw.githubusercontent.com/netproxy/download/main/ops"
+
+# Single-download bundle (FILES + OPTIONAL_FILES in one tar.gz). The sha256
+# is pinned here and regenerated together with the bundle by
+# ops/make-bundle.py; CI fails if either drifts. A mirror serving tampered
+# or stale bytes fails verification and the next source is tried.
+BUNDLE_FILE="ops-bundle.tar.gz"
+BUNDLE_SHA256="046d94bf2b7a0b7979a367f0effcdce42b97740a05bca1809fda6ce6caaa3a9c"
 
 FILES="pushnova-ops
 lib/common.sh
@@ -202,19 +217,115 @@ if [ -n "$SELF_PATH" ] && [ -f "$SELF_PATH" ]; then
   fi
 fi
 
+# ---------------------------------------------------------------------------
+# Source selection: probe all candidates in parallel, rank fastest-first.
+# Explicit --src-url / PUSHNOVA_OPS_BASE_URL wins outright (no probing).
+# ---------------------------------------------------------------------------
+RANKED_SOURCES=""
+PROBE_TIMEOUT="${PUSHNOVA_OPS_PROBE_TIMEOUT:-3}"
+
+probe_one() {
+  # probe_one <base> <result_file>: writes "<seconds> <base>" on success
+  local base=$1 out=$2 t
+  t=$(curl -fsSL --connect-timeout "$PROBE_TIMEOUT" --max-time "$PROBE_TIMEOUT" \
+        -o /dev/null -w '%{time_total}' "${base%/}/templates/compact.tpl" 2>/dev/null) || return 0
+  [ -n "$t" ] && printf '%s %s\n' "$t" "$base" >"$out"
+}
+
+rank_sources() {
+  if [ -n "$SRC_URL" ]; then RANKED_SOURCES=$SRC_URL; return 0; fi
+  if [ -n "$BASE_URL_ENV" ]; then RANKED_SOURCES=$BASE_URL_ENV; return 0; fi
+  local candidates
+  if [ -n "${PUSHNOVA_OPS_SOURCES:-}" ]; then
+    candidates=$PUSHNOVA_OPS_SOURCES
+  elif [ "$USE_MIRROR" = "1" ]; then
+    candidates="$BASE_URL_CDN $BASE_URL_FASTLY $BASE_URL_STATICALLY $BASE_URL_GHPROXY $BASE_URL_SELF $BASE_URL_RAW"
+  else
+    candidates="$BASE_URL_SELF $BASE_URL_RAW $BASE_URL_CDN $BASE_URL_FASTLY $BASE_URL_STATICALLY $BASE_URL_GHPROXY"
+  fi
+  # Dedupe (self-hosted copy rewrites BASE_URL_RAW to BASE_URL_SELF).
+  local deduped="" seen=" " base
+  for base in $candidates; do
+    case "$seen" in *" $base "*) continue ;; esac
+    seen="$seen$base "; deduped="$deduped $base"
+  done
+  candidates=${deduped# }
+
+  local tmpdir i=0
+  tmpdir=$(mktemp -d 2>/dev/null || echo "/tmp/pnops-probe.$$")
+  mkdir -p "$tmpdir"
+  for base in $candidates; do
+    i=$((i + 1))
+    probe_one "$base" "$tmpdir/$i" &
+  done
+  wait 2>/dev/null || true
+  RANKED_SOURCES=$(cat "$tmpdir"/* 2>/dev/null | sort -n | awk '{print $2}' | tr '\n' ' ')
+  rm -rf "$tmpdir"
+  if [ -z "${RANKED_SOURCES// /}" ]; then
+    # Every probe failed (offline / all blocked): fall back to preference
+    # order so the real download still gets its chance per source.
+    RANKED_SOURCES=$candidates
+    c_warn "  Source probe: no source answered within ${PROBE_TIMEOUT}s, trying in preference order"
+  else
+    c_ok "  Fastest source: $(printf '%s' "$RANKED_SOURCES" | awk '{print $1}')"
+  fi
+}
+
+sha256_of() {
+  if have sha256sum; then sha256sum "$1" 2>/dev/null | awk '{print $1}'
+  elif have shasum; then shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
+  else echo ""; fi
+}
+
+# Try the single-download bundle from each ranked source. Returns 0 only
+# when a bundle passed sha256 verification and was extracted into $PREFIX.
+try_bundle() {
+  have tar || return 1
+  local base tmpdir bundle actual
+  tmpdir=$(mktemp -d 2>/dev/null || echo "/tmp/pnops-bundle.$$")
+  mkdir -p "$tmpdir/extract"
+  bundle="$tmpdir/$BUNDLE_FILE"
+  for base in $RANKED_SOURCES; do
+    if ! curl -fsSL --connect-timeout 10 --max-time 120 "${base%/}/$BUNDLE_FILE" -o "$bundle" 2>/dev/null; then
+      c_warn "  Bundle download failed from $base, trying next source"
+      continue
+    fi
+    actual=$(sha256_of "$bundle")
+    if [ -z "$actual" ]; then
+      c_warn "  No sha256sum/shasum available, cannot verify bundle; falling back to per-file download"
+      rm -rf "$tmpdir"; return 1
+    fi
+    if [ "$actual" != "$BUNDLE_SHA256" ]; then
+      c_warn "  Bundle sha256 mismatch from $base (stale or tampered mirror), trying next source"
+      continue
+    fi
+    if ! tar xzf "$bundle" -C "$tmpdir/extract" 2>/dev/null; then
+      c_warn "  Bundle extract failed from $base, trying next source"
+      continue
+    fi
+    # Verified + extracted: copy into place (privilege-aware).
+    if [ -w "$PREFIX" ]; then
+      cp -a "$tmpdir/extract/." "$PREFIX/" 2>/dev/null || { rm -rf "$tmpdir"; return 1; }
+    else
+      run_priv cp -a "$tmpdir/extract/." "$PREFIX/" 2>/dev/null || { rm -rf "$tmpdir"; return 1; }
+    fi
+    c_ok "  Bundle verified (sha256) and installed from $base"
+    rm -rf "$tmpdir"
+    return 0
+  done
+  rm -rf "$tmpdir"
+  return 1
+}
+
 download_file() {
-  # download_file <relative_path> <dest_file>
+  # download_file <relative_path> <dest_file>: ranked sources, fastest first
   local rel=$1 dst=$2 url base
-  for base in "$SRC_URL" "$BASE_URL_ENV" "$BASE_URL_RAW" "$BASE_URL_CDN" "$BASE_URL_GHPROXY"; do
-    [ -n "$base" ] || continue
+  for base in $RANKED_SOURCES; do
     url="${base%/}/$rel"
     if curl -fsSL --connect-timeout 10 --max-time 60 "$url" -o "$dst.tmp" 2>/dev/null; then
       mv "$dst.tmp" "$dst" 2>/dev/null && return 0
     fi
     rm -f "$dst.tmp" 2>/dev/null || true
-    if [ "$USE_MIRROR" = "1" ]; then
-      c_warn "  Download failed, trying fallback mirror: $base"
-    fi
   done
   return 1
 }
@@ -241,7 +352,11 @@ if [ -n "$SRC_DIR" ]; then
   done
   c_ok "  Copied from local source to $PREFIX"
 else
-  c_info "  Fetching remotely (Base URL: ${SRC_URL:-${BASE_URL_ENV:-$BASE_URL_RAW}})"
+  rank_sources
+  if try_bundle; then
+    c_ok "  Downloaded successfully to $PREFIX (single bundle)"
+  else
+  c_warn "  Bundle unavailable from all sources, falling back to per-file download"
   failed=""
   for f in $FILES; do
     mkdir -p "$PREFIX/$(dirname "$f")" 2>/dev/null || run_priv mkdir -p "$PREFIX/$(dirname "$f")"
@@ -275,6 +390,7 @@ else
     exit 1
   fi
   c_ok "  Downloaded successfully to $PREFIX"
+  fi
 fi
 
 chmod +x "$PREFIX/pushnova-ops" 2>/dev/null || run_priv chmod +x "$PREFIX/pushnova-ops"
