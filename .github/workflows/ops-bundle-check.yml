@@ -1,0 +1,15 @@
+name: Ops Bundle Check
+on:
+  push:
+    paths: ["ops/**", ".github/workflows/ops-bundle-check.yml"]
+  pull_request:
+    paths: ["ops/**", ".github/workflows/ops-bundle-check.yml"]
+jobs:
+  bundle-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bundle drift + pinned sha256 check
+        run: python3 ops/make-bundle.py --check
+      - name: Installer syntax check
+        run: bash -n ops/install.sh
