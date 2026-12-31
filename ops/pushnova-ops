@@ -161,7 +161,7 @@ $(pn_c bold '选项')
 
 $(pn_c bold '示例')
   # 快速安装 (交互式向导)
-  curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh | bash
 
   # 非交互安装: 推送至主题 'ops_alerts'，每5分钟巡检，每天09:00推送日报
   $PN_OPS_NAME install -y --lang zh --api-key pn_ak_live_xxx --target-mode topic --target ops_alerts \
@@ -314,7 +314,7 @@ $(pn_c bold 'Options')
 
 $(pn_c bold 'Examples')
   # Quick installation (Interactive wizard)
-  curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh | bash
 
   # Non-interactive install: push to topic 'ops_alerts', check every 5m, report daily at 09:00
   $PN_OPS_NAME install -y --api-key pn_ak_live_xxx --target-mode topic --target ops_alerts \

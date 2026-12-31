@@ -142,7 +142,7 @@ npx pushnova-ops status
 ### 2.1 方式 A：Linux 远程一键 Shell 脚本
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh | bash
 ```
 
 下载 → 安装 → **自动进入安装向导**（第 3 节）。
@@ -151,7 +151,7 @@ curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.
 
 ```bash
 # 自动依次尝试镜像（jsdelivr / ghproxy）
-curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh | bash -s -- --mirror
+curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh | bash -s -- --mirror
 
 # 内网镜像站 / 私有部署
 curl -fsSL http://your-mirror/ops/install.sh | bash -s -- --src-url http://your-mirror/ops
@@ -897,7 +897,7 @@ pushnova-ops report
 ### 8.1 一条命令装一台（复制粘贴即可）
 
 ```bash
-sudo bash -c 'curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh | bash -s -- \\
+sudo bash -c 'curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh | bash -s -- \\
   --api-key pn_ak_live_xxxxxxxx \\
   --target-mode topic --target ops_alerts \\
   --metrics "load cpu mem disk conn service log quota" \\
@@ -925,7 +925,7 @@ set -euo pipefail
 : "${API\_KEY:?需要设置 API\_KEY}"
 TARGET="${TARGET:-ops_alerts}"
 
-curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh |
+curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh |
   bash -s -- \\
     --api-key "$API\_KEY" \\
     --target-mode topic --target "$TARGET" \\
@@ -994,7 +994,7 @@ tail -f /var/lib/pushnova-ops/logs/pushnova-ops.log       # 实时观察
 
 ```bash
 # 远程一键（会重新下载程序并覆盖安装目录，配置不动）
-curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh | bash -s -- --no-run
+curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh | bash -s -- --no-run
 pushnova-ops version
 ```
 
@@ -1005,7 +1005,7 @@ pushnova-ops version
 tar czf pushnova-ops-backup.tgz /etc/pushnova-ops /var/lib/pushnova-ops
 
 # 新机器：先装，再覆盖配置
-curl -fsSL https://raw.githubusercontent.com/netproxy/pushnova/main/ops/install.sh | bash -s -- --no-run
+curl -fsSL https://raw.githubusercontent.com/netproxy/download/main/ops/install.sh | bash -s -- --no-run
 tar xzf pushnova-ops-backup.tgz -C /
 pushnova-ops doctor && pushnova-ops test
 ```

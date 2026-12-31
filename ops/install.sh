@@ -48,7 +48,7 @@ BASE_URL_GHPROXY="https://ghproxy.net/https://raw.githubusercontent.com/netproxy
 # ops/make-bundle.py; CI fails if either drifts. A mirror serving tampered
 # or stale bytes fails verification and the next source is tried.
 BUNDLE_FILE="ops-bundle.tar.gz"
-BUNDLE_SHA256="046d94bf2b7a0b7979a367f0effcdce42b97740a05bca1809fda6ce6caaa3a9c"
+BUNDLE_SHA256="278ef7be8028855072900b69bf5154f1d59f8d5bd748cb0707799574ff7a347a"
 
 FILES="pushnova-ops
 lib/common.sh
